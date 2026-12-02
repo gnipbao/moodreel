@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · Style Pack: Telemetry Specimen
+
+- Added the distilled **`telemetry-specimen`** (*Telemetry Specimen · 视觉遥测标本*) style pack under `packs/evidence-films/telemetry-specimen/`:
+  - Darkroom-lit real photographic & 3D specimen kit (`kit/specimen.js`, `kit/telemetry.js`), live pixel-driven CV & motion-differencing engine (`kit/cv.js` — adaptive blobs, frame-difference motion blobs, Sobel feature triangulation mesh, real horizontal/vertical luminance waveform scopes), real `1.42×` optical magnifying spectroscopic `reticleLens`, and a 3D-parallax multi-palette GLSL Rutt-Etra contour interferometer (`kit/contour.js` — emerald, amber, ruby).
+  - Includes a brand-free 20 s 15 fps five-act multi-scale demo (`demo/`), full open-licensed attribution (`demo/CREDITS`), and passing `frame-check` (`97%` coverage, `0%` off-palette), `scene-check` (`20/20` novel), and `moodreel pack --strict` verification.
+
 ## Unreleased · Documentation
 
 - Both homepages now open with [three reference/remake comparisons](docs/assets/remakes/README.md), with animated previews, full films with sound and a 26-second highlights reel.

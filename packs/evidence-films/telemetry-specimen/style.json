@@ -1,0 +1,29 @@
+{
+ "slug": "telemetry-specimen",
+ "name": "Telemetry Specimen",
+ "name_zh": "视觉遥测标本",
+ "version": 1,
+ "size": "1920x1080",
+ "fps": 15,
+ "created": "2026-12-02",
+ "moodreel_version": "0.1.0",
+ "phase": "mvp",
+ "needs": [
+  "3d"
+ ],
+ "refs": [
+  {
+   "id": "vid01",
+   "kind": "video",
+   "sha256": "c9315e2e5f638ea43cfd7254233ae628bfffc0b653dac906dd23113364b5ba3a",
+   "source": "web",
+   "w": 1920,
+   "h": 1080
+  }
+ ],
+ "source": {
+  "project": "moodreel",
+  "distilled_from": 1
+ },
+ "category": "evidence-films"
+}

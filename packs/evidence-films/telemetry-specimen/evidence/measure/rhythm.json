@@ -1,0 +1,19 @@
+{
+ "vid01": {
+  "audio": true,
+  "bpm": 74.9,
+  "clarity": 1.0,
+  "beats": 3,
+  "loudness_rms_db": -7.7,
+  "cuts_on_beat": {
+   "events": 2,
+   "share": 0.5,
+   "chance": 0.17
+  },
+  "arrivals_on_beat": {
+   "events": 0,
+   "share": null,
+   "chance": null
+  }
+ }
+}

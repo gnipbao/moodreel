@@ -12,6 +12,12 @@ The styles distilled here, each a complete pack (rules, evidence, kit, demo sour
 |---|---|---|---|
 | Ink Chronicle | 墨字列传 | [`east-asian-traditions/ink-chronicle`](east-asian-traditions/ink-chronicle/README.md) | 3d, music-led |
 
+## Evidence Films · 实证影像
+
+| Style | 风格 | Folder | Needs · 需要 |
+|---|---|---|---|
+| Telemetry Specimen | 视觉遥测标本 | [`evidence-films/telemetry-specimen`](evidence-films/telemetry-specimen/README.md) | 3d |
+
 ## Graphic & Type · 图形与排版
 
 | Style | 风格 | Folder | Needs · 需要 |

@@ -1,0 +1,345 @@
+{
+ "vid01": {
+  "pooled": {
+   "shots": 2,
+   "techniques": {
+    "line-heavy": 0.5,
+    "hatching": 0.0,
+    "3d camera": 0.5,
+    "spin": 0.0,
+    "roll": 0.0,
+    "push in": 0.0,
+    "pull out": 0.0,
+    "pan": 0.0,
+    "surges": 1.0,
+    "bloom": 1.0,
+    "fringe": 0.0
+   },
+   "speed": 185.1,
+   "linework": {
+    "lines": 0.036,
+    "width": 2.87,
+    "hatched": 0.053,
+    "orientations": 3.883,
+    "freq": 0.154
+   },
+   "finish": {
+    "glow": 0.322,
+    "fringe": -0.104,
+    "grain": 1.353
+   },
+   "colour": {
+    "luma": 20.342,
+    "highlights": 0.001,
+    "saturated": 0.026
+   }
+  },
+  "shots": [
+   {
+    "name": "0_0",
+    "t0": 0.0,
+    "t1": 1.0,
+    "motion": {
+     "moving": true,
+     "speed": 196.8,
+     "pan": [
+      -30.1,
+      -0.4
+     ],
+     "travel": [
+      -59.0,
+      -8.0
+     ],
+     "zoom": 0.7,
+     "zoom_total": 3.0,
+     "roll": -0.3,
+     "spin": -4.4,
+     "unexplained": 0.97,
+     "surges": 2.87,
+     "perspective": 0.283,
+     "profile": [
+      35.0,
+      132.0,
+      118.0,
+      108.0,
+      246.0,
+      332.0,
+      324.0,
+      97.0,
+      81.0,
+      602.0,
+      68.0,
+      143.0,
+      98.0,
+      370.0
+     ],
+     "track": [
+      [
+       -5.0,
+       6.0,
+       5.3,
+       -1.1
+      ],
+      [
+       -86.0,
+       -13.0,
+       -6.7,
+       -8.4
+      ],
+      [
+       -125.0,
+       -3.0,
+       4.2,
+       -9.0
+      ],
+      [
+       -24.0,
+       -13.0,
+       111.5,
+       11.4
+      ],
+      [
+       -67.0,
+       136.0,
+       -72.3,
+       8.6
+      ],
+      [
+       -38.0,
+       -237.0,
+       118.1,
+       2.3
+      ],
+      [
+       -36.0,
+       -119.0,
+       90.3,
+       21.2
+      ],
+      [
+       34.0,
+       47.0,
+       42.2,
+       -23.5
+      ],
+      [
+       -60.0,
+       16.0,
+       0.4,
+       -8.2
+      ],
+      [
+       -485.0,
+       60.0,
+       -248.1,
+       -62.6
+      ],
+      [
+       4.0,
+       2.0,
+       1.1,
+       -0.4
+      ],
+      [
+       4.0,
+       -2.0,
+       -1.1,
+       0.3
+      ],
+      [
+       -2.0,
+       1.0,
+       -0.3,
+       -0.1
+      ],
+      [
+       6.0,
+       -2.0,
+       -0.1,
+       0.6
+      ]
+     ]
+    },
+    "linework": {
+     "lines": 0.0205,
+     "width": 2.87,
+     "orientations": 3.945,
+     "hatched": 0.0204,
+     "freq": 0.165,
+     "line_px": 14152
+    },
+    "finish": {
+     "glow": 0.33,
+     "fringe": -0.1783,
+     "grain": 1.2233
+    },
+    "colour": {
+     "luma": 9.6333,
+     "highlights": 0.0024,
+     "saturated": 0.012
+    },
+    "hints": [
+     "a camera moving through a scene (a perspective fit explains 28% more of the moving lines than a flat one): build it in 3D (kit/three.js, or a ray-marched kit/gl.js pass), not as 2D layers",
+     "motion comes in surges (peaks 2.87x the median): moves start and land on events, hold between",
+     "bright light blooms (0.33 of the highlight's level 6-24 px around it): colour past 1 and a bloom pass, not a canvas shadow"
+    ]
+   },
+   {
+    "name": "1_0",
+    "t0": 1.0,
+    "t1": 2.069,
+    "motion": {
+     "moving": true,
+     "speed": 173.3,
+     "pan": [
+      -30.3,
+      7.7
+     ],
+     "travel": [
+      -24.0,
+      -13.0
+     ],
+     "zoom": 0.2,
+     "zoom_total": -10.8,
+     "roll": 0.4,
+     "spin": -1.4,
+     "unexplained": 1.1,
+     "surges": 3.98,
+     "perspective": 0.046,
+     "profile": [
+      86.0,
+      301.0,
+      98.0,
+      129.0,
+      64.0,
+      115.0,
+      125.0,
+      85.0,
+      616.0,
+      135.0,
+      147.0,
+      46.0,
+      559.0,
+      44.0,
+      51.0
+     ],
+     "track": [
+      [
+       -30.0,
+       -3.0,
+       -1.0,
+       -0.4
+      ],
+      [
+       -335.0,
+       -592.0,
+       -142.2,
+       10.4
+      ],
+      [
+       -34.0,
+       8.0,
+       0.2,
+       2.5
+      ],
+      [
+       -82.0,
+       -2.0,
+       -1.4,
+       4.0
+      ],
+      [
+       -37.0,
+       2.0,
+       -0.2,
+       1.0
+      ],
+      [
+       -84.0,
+       8.0,
+       -2.0,
+       2.1
+      ],
+      [
+       -76.0,
+       8.0,
+       0.9,
+       3.4
+      ],
+      [
+       -41.0,
+       4.0,
+       -0.6,
+       1.7
+      ],
+      [
+       200.0,
+       179.0,
+       -138.8,
+       -3.1
+      ],
+      [
+       44.0,
+       67.0,
+       39.5,
+       -1.6
+      ],
+      [
+       62.0,
+       82.0,
+       52.2,
+       -1.6
+      ],
+      [
+       18.0,
+       15.0,
+       5.6,
+       0.4
+      ],
+      [
+       0.0,
+       0.0,
+       0.2,
+       0.0
+      ],
+      [
+       15.0,
+       16.0,
+       8.8,
+       0.4
+      ],
+      [
+       13.0,
+       17.0,
+       6.9,
+       0.2
+      ]
+     ]
+    },
+    "linework": {
+     "lines": 0.0509,
+     "width": 2.87,
+     "orientations": 3.8217,
+     "hatched": 0.0865,
+     "freq": 0.1427,
+     "line_px": 35215
+    },
+    "finish": {
+     "glow": 0.314,
+     "fringe": -0.03,
+     "grain": 1.4817
+    },
+    "colour": {
+     "luma": 31.05,
+     "highlights": 0.0001,
+     "saturated": 0.0399
+    },
+    "hints": [
+     "a line-heavy picture (5.1% of the frame is line, 2.87 px wide, about 35,215 px of line): draw it on the GPU (kit/gl.js lines, or lines a shader draws), not as a few canvas strokes; the source drew 10^4-10^5 segments a frame",
+     "motion comes in surges (peaks 3.98x the median): moves start and land on events, hold between",
+     "bright light blooms (0.31 of the highlight's level 6-24 px around it): colour past 1 and a bloom pass, not a canvas shadow"
+    ]
+   }
+  ]
+ }
+}

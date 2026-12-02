@@ -33,7 +33,7 @@ PACKS = Path(os.environ.get("MOODREEL_PACKS", REPO / "packs"))           # the r
 CATEGORIES = dict(sorted({lemo.slugify(s["category"]): f"{s['category']} · {s['category_zh']}"
                           for s in json.loads((REPO / "styles" / "index.json").read_text())["styles"] if "category" in s}.items()))
 DEFAULT = {"signal-plates": "graphic-type", "ascii-glitch-launch": "information-keynote",   # until style.json says
-           "ink-chronicle": "east-asian-traditions"}
+           "ink-chronicle": "east-asian-traditions", "telemetry-specimen": "evidence-films"}
 SKIP = {"demo.mp4", "vendor", ".DS_Store", "out", "stills"}
 SHARED = {p.name for p in (REPO / "kit").glob("*.js")}                      # the kit every film gets
 

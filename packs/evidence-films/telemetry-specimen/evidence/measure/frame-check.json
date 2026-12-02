@@ -1,0 +1,53 @@
+{
+ "limits": {
+  "coverage": 0.8,
+  "off_palette": 0.05,
+  "lightness_emd": 0.15
+ },
+ "stills": [
+  {
+   "still": "styleframe.jpg",
+   "pass": true,
+   "coverage": 0.967,
+   "missing_colours": [
+    "#082412"
+   ],
+   "off_palette": 0.0,
+   "extra_colours": [],
+   "lightness_emd": 0.032,
+   "surface": {
+    "grain": {
+     "value": 0.74,
+     "refs": [
+      0.09,
+      1.44
+     ],
+     "ok": true
+    },
+    "vignette": {
+     "value": 1.263,
+     "refs": [
+      0.0,
+      1.507
+     ],
+     "ok": true
+    },
+    "edge_sharpness": {
+     "value": 0.373,
+     "refs": [
+      0.279,
+      0.348
+     ],
+     "ok": true
+    }
+   },
+   "style": {
+    "similarity": 0.647,
+    "floor": 0.45,
+    "nearest_reference": "vid01",
+    "ok": true
+   },
+   "sheet": "evidence/frame-check-01-styleframe.jpg"
+  }
+ ]
+}

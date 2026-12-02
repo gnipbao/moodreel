@@ -1,0 +1,8 @@
+{
+  "name": "telemetry-specimen-20s",
+  "style": "telemetry-specimen",
+  "size": "1920x1080",
+  "fps": 15,
+  "duration": 20.0,
+  "poster": 11.8
+}
