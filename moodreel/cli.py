@@ -256,14 +256,14 @@ def cmd_music(a):
 
 def cmd_compare(a):
     from .check import compare
-    res = compare.run(a.reference, a.remake, a.shots, a.every, a.offset, a.json, a.against, a.sheet)
+    names = [name.strip() for name in a.motion.split(",")] if a.motion else []
+    res = compare.run(a.reference, a.remake, a.shots, a.every, a.offset, a.json, a.against, a.sheet, motion_windows=set(names))
     print(compare.report(res))
     rows = {r["window"]: r for r in res["windows"]}
-    for name in (a.motion.split(",") if a.motion else []):
-        if name.strip() not in rows:
-            raise SystemExit(f"compare: no window {name.strip()!r} (windows: {', '.join(rows)})")
-        r = rows[name.strip()]
-        print("\n" + compare.motion_report(r["window"], compare.motion(a.reference, a.remake, r["t0"], r["t1"], a.offset)))
+    for name in names:
+        if name not in rows:
+            raise SystemExit(f"compare: no window {name!r} (windows: {', '.join(rows)})")
+        print("\n" + compare.motion_report(name, rows[name]["motion"]))
 
 
 def cmd_origin(a):

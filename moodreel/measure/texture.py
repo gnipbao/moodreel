@@ -49,13 +49,38 @@ def _ring_max(power, rad):
     return power[np.abs(np.hypot(yy - h / 2, xx - w / 2) - rad) < 0.5].max()
 
 
+def _highpass(img):
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    smooth = cv2.GaussianBlur(gray, (0, 0), 2)
+    return gray, smooth, gray - smooth
+
+
+def _scanlines(hp):
+    def line_amp(sig):
+        spec = np.abs(np.fft.rfft(sig - sig.mean())) ** 2
+        lo, hi = len(sig) // 8, len(sig) // 2            # periods of 2 to 8 px
+        k = lo + int(np.argmax(spec[lo:hi]))
+        return 2 * float(np.sqrt(spec[k])) / len(sig), len(sig) / k
+
+    ra, rp = line_amp(hp.mean(axis=1))
+    ca, _ = line_amp(hp.mean(axis=0))
+    lines = ({"amplitude": round(ra, 2), "period_px": round(rp, 2)}
+             if ra >= SCANLINE_LEVELS and ca < 0.3 * ra else None)
+    return lines, rp  # preserve the full period for the halftone test
+
+
+def scanline_period(rgb: np.ndarray) -> float | None:
+    """The palette pass only needs stripes. Ignore pixel-art grids just as the full texture pass does."""
+    _, _, hp = _highpass(_work(rgb))
+    lines, _ = _scanlines(hp)
+    return lines["period_px"] if lines and not pixel.read(rgb) else None
+
+
 def texture(rgb: np.ndarray, ground_hex: str | None = None) -> dict:
     art = pixel.read(rgb)                                 # at the picture's own size: resizing smears the cells
     img = _work(rgb)
-    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    gray, smooth, hp = _highpass(img)
     h, w = gray.shape
-    smooth = cv2.GaussianBlur(gray, (0, 0), 2)
-    hp = gray - smooth
     flat = _local_std(smooth, 15) < 2.5
     flat_share = float(flat.mean())
     out = {"work_size": [w, h], "flat_share": round(flat_share, 3)}
@@ -111,17 +136,7 @@ def texture(rgb: np.ndarray, ground_hex: str | None = None) -> dict:
         amp = 8 * float(np.sqrt(power.max() if rad == 0 else _ring_max(power, rad))) / n ** 2
         if amp >= HALFTONE_LEVELS:
             out["halftone"] = {"amplitude": round(amp, 1), "period_px": round(n / rad, 2), "angle": round(ang, 1)}
-    rows, cols = hp.mean(axis=1), hp.mean(axis=0)
-
-    def line_amp(sig):
-        spec = np.abs(np.fft.rfft(sig - sig.mean())) ** 2
-        lo, hi = len(sig) // 8, len(sig) // 2            # periods of 2 to 8 px
-        k = lo + int(np.argmax(spec[lo:hi]))
-        return 2 * float(np.sqrt(spec[k])) / len(sig), len(sig) / k
-    ra, rp = line_amp(rows)
-    ca, _ = line_amp(cols)
-    out["scanlines"] = ({"amplitude": round(ra, 2), "period_px": round(rp, 2)}
-                        if ra >= SCANLINE_LEVELS and ca < 0.3 * ra else None)
+    out["scanlines"], rp = _scanlines(hp)
     # rows of scanlines are a periodic screen too, along one axis: the same period is the scanlines, not dots
     if out["scanlines"] and out["halftone"] and abs(out["halftone"]["period_px"] / rp - 1) < 0.15:
         out["halftone"] = None

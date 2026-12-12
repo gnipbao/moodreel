@@ -120,5 +120,6 @@ def test_floor_comes_from_how_well_the_references_agree():
 @pytest.mark.skipif(not csd.ready(), reason="style embeddings not set up (moodreel csd setup)")
 def test_encoder_matches_pytorch():
     v = csd.embed(pictures())
+    assert v.dtype == np.float32
     assert np.allclose(v @ v.T, REF_SIMS, atol=2e-3)
     assert np.allclose(v[:, :8], REF_HEADS, atol=2e-3)

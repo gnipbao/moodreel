@@ -58,9 +58,44 @@ def test_each_frame_is_the_page_at_its_own_time(tmp_path, engine):
 
 
 @needs
+def test_chrome_prepares_once_and_renders_only_the_requested_slice(tmp_path):
+    film, out = _page(tmp_path / "film"), tmp_path / "preview.mp4"
+    page = film / "index.html"
+    page.write_text(page.read_text().replace("window.READY = true;", """
+        if (localStorage.loaded) throw new Error('prepared the film twice');
+        localStorage.loaded = 'yes';
+        window.READY = true;
+    """))
+    subprocess.run(["node", str(RENDER), "video", str(film), "--fps", "24", "--size", "160x90", "--engine", "chrome",
+                    "--from", "0.25", "--to", "0.75", "--out", str(out)], check=True, capture_output=True, timeout=120)
+    assert np.abs(_greys(out) - (20 + 8 * np.arange(6, 18))).max() < 2.5
+    assert not list(tmp_path.glob(".segments-*"))
+
+
+@needs
+def test_text_batches_preserve_async_samples_and_the_last_frame(tmp_path):
+    film = _page(tmp_path / "film", dur=13)
+    page = film / "index.html"
+    page.write_text(page.read_text().replace("window.READY = true;", """
+        const list = [{id: 'a'}];
+        window.TEXTS = async t => {
+          await Promise.resolve();
+          list[0].text = t.toFixed(1);
+          return list;
+        };
+        window.READY = true;
+    """))
+    r = subprocess.run(["node", str(RENDER), "texts", str(film), "--step", "0.1", "--size", "160x90"],
+                       check=True, capture_output=True, timeout=120)
+    assert json.loads(r.stdout)["samples"] == [
+        {"t": i / 10, "texts": [{"id": "a", "text": f"{i / 10:.1f}"}]} for i in range(131)]
+
+
+@needs
 @pytest.mark.parametrize("engine", ENGINES)
-def test_a_page_error_stops_the_render(tmp_path, engine):
-    film, out = _page(tmp_path / "film", dur=2.0, throw_after=1.0), tmp_path / "film.mp4"
+@pytest.mark.parametrize("throw_after", [-1, 1.0])  # first draw (other workers still starting) or midway through
+def test_a_page_error_stops_the_render(tmp_path, engine, throw_after):
+    film, out = _page(tmp_path / "film", dur=2.0, throw_after=throw_after), tmp_path / "film.mp4"
     r = subprocess.run(["node", str(RENDER), "video", str(film), "--fps", "24", "--size", "160x90", "--workers", "2",
                         "--engine", engine, "--out", str(out)], capture_output=True, text=True, timeout=120)
     assert r.returncode == 1 and "drawing failed at" in r.stderr and not out.exists()

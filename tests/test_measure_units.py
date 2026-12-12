@@ -58,9 +58,10 @@ def test_halftone_and_scanlines_but_not_codec_blocks():
     ht = np.where(dots[..., None], np.array([30, 60, 200]), np.array([240, 235, 220])).astype(np.uint8)
     t = texture.texture(ht)
     assert t["halftone"] and abs(t["halftone"]["period_px"] - 6) < 1 and t["scanlines"] is None
+    assert texture.scanline_period(ht) is None
     sl = np.full((720, 1280, 3), 120, np.uint8)
     sl[::3] = 80
-    assert texture.texture(sl)["scanlines"]["period_px"] == 3.0
+    assert texture.scanline_period(sl) == texture.texture(sl)["scanlines"]["period_px"] == 3.0
     ok, enc = cv2.imencode(".jpg", poster(), [cv2.IMWRITE_JPEG_QUALITY, 30])
     assert texture.texture(cv2.imdecode(enc, cv2.IMREAD_COLOR))["halftone"] is None
 

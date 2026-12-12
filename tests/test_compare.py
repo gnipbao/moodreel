@@ -1,6 +1,7 @@
 """`moodreel compare` between passes: each window's change since the last pass, and the reference-beside-remake sheet."""
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 
@@ -8,6 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from moodreel import cli
 from moodreel.check import compare
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -72,9 +74,51 @@ def test_windows_measured_in_parallel_match_one_by_one(tmp_path):
     _video(ref, (200, 30, 30))
     _video(ours, (30, 30, 200))
     shots = [[0.0, 0.5, "a"], [0.5, 1.0, "b"]]
-    one = compare.compare(ref, ours, shots, workers=1)
-    many = compare.compare(ref, ours, shots, workers=2)
-    assert [r["score"] for r in one["windows"]] == [r["score"] for r in many["windows"]]
+    one = compare.compare(ref, ours, shots, workers=1, motion_windows={"b"})
+    many = compare.compare(ref, ours, shots, workers=2, motion_windows={"b"})
+    assert one["windows"] == many["windows"]
+    assert "motion" not in one["windows"][0]
+    assert one["windows"][1]["motion"] == compare.motion(ref, ours, 0.5, 1.0)
+
+
+def test_cli_motion_uses_each_frame_pair_once_and_keeps_the_same_json(monkeypatch, tmp_path, capsys):
+    # The remake ends early. Its last speed bin is empty, while the reference's still has motion.
+    texture = np.random.default_rng(6).integers(0, 256, (48, 64, 3), dtype=np.uint8)
+    calls = []
+
+    def frames(path, t0, t1):
+        calls.append((path, t0, t1))
+        return np.stack([np.roll(texture, i, axis=1) for i in range(12 if path == "ref" else 6)])
+
+    monkeypatch.setattr(compare, "_frames", frames)
+    shots = [[0, 0.4, "pan"]]
+    expected = compare.compare("ref", "ours", shots, offset=0.1)
+    motion = compare.motion("ref", "ours", 0, 0.4, offset=0.1)
+    assert motion["reference"]["speed"][1] and motion["remake"]["speed"][1] is None
+    calls.clear()
+    flow_cells = compare._flow_cells
+    counts = []
+
+    def counted(g):
+        counts.append(len(g) - 1)
+        return flow_cells(g)
+
+    monkeypatch.setattr(compare, "_flow_cells", counted)
+    src, out = tmp_path / "shots.json", tmp_path / "compare.json"
+    src.write_text(json.dumps(shots))
+    cli.main(["compare", "ref", "ours", "--shots", str(src), "--offset", "0.1", "--motion", "pan, pan", "--json", str(out)])
+    assert calls == [("ref", 0, 0.4), ("ours", 0.1, 0.5)] and counts == [11, 5]
+    assert out.read_text() == json.dumps(expected, indent=1)
+    assert capsys.readouterr().out == compare.report(expected) + "\n" + ("\n" + compare.motion_report("pan", motion) + "\n") * 2
+
+
+def test_motion_is_available_even_without_enough_frames_to_score(monkeypatch):
+    frames = np.zeros((5, 24, 32, 3), np.uint8)
+    monkeypatch.setattr(compare, "_frames", lambda path, a, b: frames[:1] if path == "ours" else frames)
+    plain = compare.window("ref", "ours", 0, 0.2)
+    detailed = compare.window("ref", "ours", 0, 0.2, with_motion=True)
+    assert detailed == {**plain, "motion": compare.motion("ref", "ours", 0, 0.2)}
+    assert detailed["motion"]["remake"]["cells"] is None
 
 
 def _pan(path, dx, n=30):

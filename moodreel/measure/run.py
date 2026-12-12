@@ -28,10 +28,10 @@ def _pool_motion(per_video: dict) -> dict:
     return out
 
 
-def _scan_px(textures: list[dict], pictures: list) -> float | None:
+def _scan_px(pictures: list) -> float | None:
     """A reference's scanline period in its own pixels (texture reads it at texture.WORK), or None."""
-    ps = [t["scanlines"]["period_px"] * max(p.shape[:2]) / texture.WORK for t, p in zip(textures, pictures) if t.get("scanlines")]
-    return float(np.median(ps)) if len(ps) * 2 >= len(textures) else None
+    ps = [period * max(p.shape[:2]) / texture.WORK for p in pictures if (period := texture.scanline_period(p))]
+    return float(np.median(ps)) if ps and len(ps) * 2 >= len(pictures) else None
 
 
 def measure(project: Path) -> dict:
@@ -44,8 +44,7 @@ def measure(project: Path) -> dict:
 
     # palette: one per reference (a video's frames as one picture), pooled with equal weight
     # scanlines darken every other few rows: colours and strokes are read with the rows filled in
-    tex = {it["id"]: [texture.texture(p) for p in pictures[it["id"]]] for it in items}
-    scan = {rid: _scan_px(ts, pictures[rid]) for rid, ts in tex.items()}
+    scan = {rid: _scan_px(ps) for rid, ps in pictures.items()}
     pals = [palette.image_palette(sheet.stack([typeset.descan(p, scan[it["id"]]) if scan[it["id"]] else p
                                                for p in pictures[it["id"]]])) for it in items]
     openings = {it["id"]: palette.opening_ground(f[0]) for it in items if it["kind"] == "video"

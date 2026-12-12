@@ -206,12 +206,13 @@ def encode(x: np.ndarray) -> np.ndarray:
     h = np.concatenate([np.broadcast_to(P["class_embedding"], (B, 1, WIDTH)), h], axis=1) + P["positional_embedding"]
     h = _ln(h, P["ln_pre.weight"], P["ln_pre.bias"])
     n, dh = h.shape[1], WIDTH // HEADS
+    scale = np.float32(dh ** -0.5)  # a float64 scalar would promote attention and all subsequent blocks in NumPy 2
     for i in range(LAYERS):
         r = f"transformer.resblocks.{i}."
         a = _ln(h, P[r + "ln_1.weight"], P[r + "ln_1.bias"])
         qkv = a @ P[r + "attn.in_proj_weight"].T + P[r + "attn.in_proj_bias"]
         q, k, v = (qkv[..., j * WIDTH:(j + 1) * WIDTH].reshape(B, n, HEADS, dh).transpose(0, 2, 1, 3) for j in range(3))
-        att = _softmax((q / np.sqrt(dh)) @ k.transpose(0, 1, 3, 2))
+        att = _softmax((q * scale) @ k.transpose(0, 1, 3, 2))
         o = (att @ v).transpose(0, 2, 1, 3).reshape(B, n, WIDTH)
         h = h + o @ P[r + "attn.out_proj.weight"].T + P[r + "attn.out_proj.bias"]
         m = _ln(h, P[r + "ln_2.weight"], P[r + "ln_2.bias"]) @ P[r + "mlp.c_fc.weight"].T + P[r + "mlp.c_fc.bias"]

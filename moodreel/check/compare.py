@@ -105,18 +105,31 @@ def _flow_cells(g) -> list:
     return [(i, _cells(cv2.calcOpticalFlowFarneback(g[i], g[i + 1], None, 0.5, 3, 15, 3, 5, 1.2, 0))) for i in range(len(g) - 1)]
 
 
-def window(ref, ours, t0: float, t1: float, offset: float = 0.0) -> dict:
+def _greys(frames):
     import cv2
-    R, Q = _frames(ref, t0, t1), _frames(ours, t0 + offset, t1 + offset)
-    n = min(len(R), len(Q))
+    return [cv2.cvtColor(x, cv2.COLOR_BGR2GRAY) for x in frames]
+
+
+def window(ref, ours, t0: float, t1: float, offset: float = 0.0, *, with_motion=False) -> dict:
+    # Convert one video at a time so the two full colour buffers never coexist.
+    gR = _greys(_frames(ref, t0, t1))
+    gO = _greys(_frames(ours, t0 + offset, t1 + offset))
+    n = min(len(gR), len(gO))
+    row = {"t0": t0, "t1": t1, "frames": n}
+    if n < 3 and not with_motion:
+        return row
+    # Scores use the common prefix. The motion report describes each film through its own last frame.
+    if not with_motion:
+        del gR[n:], gO[n:]
+    flows = _flow_cells(gR), _flow_cells(gO)
+    if with_motion:
+        row["motion"] = _motion(t0, t1, flows)
     if n < 3:
-        return {"t0": t0, "t1": t1, "frames": n}
-    gR = [cv2.cvtColor(x, cv2.COLOR_BGR2GRAY) for x in R[:n]]
-    gO = [cv2.cvtColor(x, cv2.COLOR_BGR2GRAY) for x in Q[:n]]
+        return row
     idx = range(0, n, 3)
     dR, dO = np.mean([_detail(gR[i]) for i in idx]), np.mean([_detail(gO[i]) for i in idx])
     agree, sR, sO = [], [], []
-    for (_, fR), (_, fO) in zip(_flow_cells(gR), _flow_cells(gO)):
+    for (_, fR), (_, fO) in zip(*flows):
         mR, mO = np.linalg.norm(fR, axis=1), np.linalg.norm(fO, axis=1)
         sR.append(mR.mean()), sO.append(mO.mean())
         both = (mR > MOVING) & (mO > MOVING)
@@ -127,7 +140,7 @@ def window(ref, ours, t0: float, t1: float, offset: float = 0.0) -> dict:
     still = max(np.mean(sR), np.mean(sO)) < MOVING / 3 if sR else True
     grain = [round(float(np.min([np.median(np.abs(g[i + 1].astype(np.float32) - g[i])) for i in range(n - 1)])), 2)
              for g in (gR, gO)]                                 # the least change between neighbours: grain, not codec
-    return {"t0": t0, "t1": t1, "frames": n, "grain": grain,
+    return {**row, "grain": grain,
             "structure": round(float(np.mean([_ssim(gR[i], gO[i]) for i in idx])), 3),
             "detail": round(float(dO / max(dR, 1e-6)), 2),
             "tone": round(float(np.mean([abs(float(gR[i].mean()) - float(gO[i].mean())) for i in idx])), 1),
@@ -139,11 +152,14 @@ def motion(ref, ours, t0: float, t1: float, offset: float = 0.0, step: float = 0
     """Where a window's picture moves, when and which way, for the reference and the remake: the speed as `speed`
     measures it (the cells' mean flow, px a frame at 320 x 180 and 30 fps) every `step` s, and each 4 x 4 cell's mean
     flow over the window ([row][column] = [x right, y down])."""
-    import cv2
+    flows = (_flow_cells(_greys(_frames(path, t0 + off, t1 + off))) for path, off in ((ref, 0.0), (ours, offset)))
+    return _motion(t0, t1, flows, step)
+
+
+def _motion(t0, t1, flows, step=0.2):
     out = {"t0": t0, "t1": t1, "step": step}
     nb = max(1, int(np.ceil((t1 - t0) / step - 1e-6)))
-    for key, path, off in (("reference", ref, 0.0), ("remake", ours, offset)):
-        fl = _flow_cells([cv2.cvtColor(x, cv2.COLOR_BGR2GRAY) for x in _frames(path, t0 + off, t1 + off)])
+    for key, fl in zip(("reference", "remake"), flows):
         bins: dict[int, list[float]] = {}
         for i, c in fl:
             bins.setdefault(min(nb - 1, int(i / FPS / step + 1e-6)), []).append(float(np.linalg.norm(c, axis=1).mean()))
@@ -200,14 +216,14 @@ def score(r: dict) -> float:
 
 
 def _window(args):
-    ref, ours, t0, t1, offset = args
-    return window(ref, ours, t0, t1, offset)
+    ref, ours, t0, t1, offset, with_motion = args
+    return window(ref, ours, t0, t1, offset, with_motion=with_motion)
 
 
-def compare(ref, ours, shots=None, every=None, offset=0.0, workers: int = 8) -> dict:
+def compare(ref, ours, shots=None, every=None, offset=0.0, workers: int = 8, *, motion_windows=()) -> dict:
     """Every window measured at once, a process each (36 windows of a 64 s film: 90 s one by one, about 15 s)."""
     wins = windows(ref, shots, every)
-    jobs = [(str(ref), str(ours), t0, t1, offset) for t0, t1, _ in wins]
+    jobs = [(str(ref), str(ours), t0, t1, offset, name in motion_windows) for t0, t1, name in wins]
     if workers > 1 and len(jobs) > 1:
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(min(workers, len(jobs))) as ex:
@@ -284,13 +300,15 @@ def sheet(res: dict, out, offset: float = 0.0, cols: int = 2, size=(480, 270)) -
     return out
 
 
-def run(ref, ours, shots_path=None, every=None, offset=0.0, out=None, prev=None, pairs=None) -> dict:
+def run(ref, ours, shots_path=None, every=None, offset=0.0, out=None, prev=None, pairs=None, *, motion_windows=()) -> dict:
     shots = json.loads(Path(shots_path).read_text()) if shots_path else None
-    res = compare(ref, ours, shots, every, offset)
+    res = compare(ref, ours, shots, every, offset, motion_windows=motion_windows)
     if prev:
         against(res, json.loads(Path(prev).read_text()))
     if out:
-        Path(out).write_text(json.dumps(res, indent=1))
+        # --motion is a console report; keep the on-disk comparison identical with or without it.
+        rows = [{k: v for k, v in r.items() if k != "motion"} for r in res["windows"]]
+        Path(out).write_text(json.dumps({**res, "windows": rows}, indent=1))
     if pairs:
         sheet(res, pairs, offset)
     return res

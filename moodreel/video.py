@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
+from tempfile import TemporaryFile
 
 import numpy as np
 
@@ -44,13 +45,25 @@ def probe(path: str) -> dict:
     return {"w": s["width"], "h": s["height"], "fps": float(Fraction(s["r_frame_rate"]))}
 
 
+def _decode(cmd: list[str]) -> bytearray:
+    """Accumulate raw frames in one writable buffer. Keep stderr off the pipe so it cannot stall stdout."""
+    raw = bytearray()
+    with TemporaryFile() as errors, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors) as proc:
+        while chunk := proc.stdout.read(1 << 20):
+            raw.extend(chunk)
+        if code := proc.wait():
+            errors.seek(0)
+            raise subprocess.CalledProcessError(code, cmd, stderr=errors.read())
+    return raw
+
+
 def load(path: str, width: int = 640) -> Clip:
     p = probe(path)
     width = min(width, p["w"])
     height = int(round(p["h"] * width / p["w"] / 2) * 2)
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"scale={width}:{height}:flags=area",
-                          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], check=True, capture_output=True).stdout
-    frames = np.frombuffer(bytearray(raw), np.uint8).reshape(-1, height, width, 3)   # writable: shots get stabilised in place
+    raw = _decode(["ffmpeg", "-v", "error", "-i", path, "-vf", f"scale={width}:{height}:flags=area",
+                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)   # writable: shots get stabilised in place
     return Clip(path, p["fps"], p["w"], p["h"], frames, p["w"] / width)
 
 
@@ -78,10 +91,9 @@ def window(path: str, t0: float, t1: float, fps: float, w: int, h: int, pix_fmt:
         return np.zeros((0, h, w) if pix_fmt == "gray" else (0, h, w, 3), np.uint8)
     pre = max(0.0, t0 - 1.0)                                 # seek a second early: the frame on screen at t0 began before it
     zero = _video_start(str(path)) + t0
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{pre:.6f}", "-copyts", "-i", str(path), "-map", "0:v:0",
-                          "-vf", f"setpts=PTS-{zero:.6f}/TB,fps=fps={fps}:start_time=0:round=up,scale={w}:{h}:flags=area",
-                          "-fps_mode", "passthrough", "-frames:v", str(n), "-pix_fmt", pix_fmt, "-f", "rawvideo", "-"],
-                         capture_output=True, check=True).stdout
+    raw = _decode(["ffmpeg", "-v", "error", "-ss", f"{pre:.6f}", "-copyts", "-i", str(path), "-map", "0:v:0",
+                   "-vf", f"setpts=PTS-{zero:.6f}/TB,fps=fps={fps}:start_time=0:round=up,scale={w}:{h}:flags=area",
+                   "-fps_mode", "passthrough", "-frames:v", str(n), "-pix_fmt", pix_fmt, "-f", "rawvideo", "-"])
     size = w * h * (1 if pix_fmt == "gray" else 3)
     k = len(raw) // size
-    return np.frombuffer(raw[:k * size], np.uint8).reshape((k, h, w) if pix_fmt == "gray" else (k, h, w, 3))
+    return np.frombuffer(raw, np.uint8, count=k * size).reshape((k, h, w) if pix_fmt == "gray" else (k, h, w, 3))

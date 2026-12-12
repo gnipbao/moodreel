@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from moodreel.motion import camera, eases, fit, shots
+from moodreel.motion import camera, eases, extract, fit, shots
 from moodreel.video import Clip
 
 FPS = 30
@@ -92,6 +92,25 @@ def test_stepping_on_twos():
     assert shots.stepping(e, [(10, 50)])["on"] == 2
     e[10:50] = 5.0
     assert shots.stepping(e, [(10, 50)])["on"] == 1
+
+
+@pytest.mark.parametrize("moving", [False, True])
+def test_motion_uses_the_same_thumbnails_until_stabilised(monkeypatch, tmp_path, moving):
+    clip = _clip([_flat(60)] * 12)
+    monkeypatch.setattr(extract.video, "load", lambda *args: clip)
+    monkeypatch.setattr(camera, "estimate", lambda *args: {
+        "status": "moving" if moving else "locked", "t": [0, 1], "zoom": [1, 1], "panx": [0, 0], "pany": [0, 0]})
+    monkeypatch.setattr(camera, "stabilise", lambda *args: clip.frames.fill(80))
+    calls = []
+    thumbs = shots.thumbs
+
+    def counted(video):
+        calls.append(video.frames[0, 0, 0, 0])
+        return thumbs(video)
+
+    monkeypatch.setattr(shots, "thumbs", counted)
+    extract.measure("clip", tmp_path)
+    assert calls == ([60, 80] if moving else [60])
 
 
 def test_camera_push_and_pan_on_a_textured_ground():

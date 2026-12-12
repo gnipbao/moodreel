@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -51,18 +53,23 @@ def _structure(g):
     return cv2.dilate((mag > 24).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
 
 
-def motion(frames: np.ndarray, fps: float = FPS) -> dict:
-    """The motion of a shot's picture, from flow on its own lines."""
+def motion(frames: np.ndarray, fps: float = FPS, *, arrows: dict[int, list] | None = None) -> dict:
+    """Measure motion on the picture's lines. For requested sheet frames, keep only the arrow endpoints."""
     import cv2
-    gray = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
+    gray = (cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     rows = []
-    for a, b in zip(gray, gray[1:]):
+    for i, (a, b) in enumerate(pairwise(gray)):
         mask = _structure(a)
-        if mask.mean() < 0.002:
+        sparse = mask.mean() < 0.002
+        draw = arrows is not None and i in arrows and mask[12::24, 12::24].any()
+        if not sparse or draw:
+            f = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 4, 21, 3, 5, 1.2, 0)
+            if draw:
+                arrows[i] = _arrows(mask, f)
+        if sparse:                                           # a few arrows can still be visible on the sheet
             rows.append(None)
             continue
-        f = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 4, 21, 3, 5, 1.2, 0)
         mag = np.hypot(f[..., 0], f[..., 1])
         pts = np.flatnonzero(mask.ravel())
         if len(pts) > 6000:
@@ -221,47 +228,52 @@ def hints(sig: dict) -> list[str]:
     return out
 
 
-def _sheet(frames, path, flows=False):
+def _arrows(mask, flow):
+    lines = []
+    for y in range(12, H, 24):
+        for x in range(12, W, 24):
+            if not mask[y, x]:
+                continue
+            u, v = flow[y, x] * 4                            # arrows four frames long
+            if np.hypot(u, v) < 1:
+                continue
+            p0 = (int(x * 0.6), int(y * 0.6))
+            p1 = (int((x + u) * 0.6), int((y + v) * 0.6))
+            lines.append((p0, p1))
+    return lines
+
+
+def _sheets(frames, arrows, out_dir, name):
     import cv2
-    pick = frames[np.linspace(0, len(frames) - 2, min(5, len(frames) - 1)).astype(int)] if len(frames) > 1 else frames
-    tiles = []
-    for k, f in enumerate(pick):
-        t = cv2.resize(f, (384, 216))
-        if flows:
-            i = int(np.linspace(0, len(frames) - 2, len(pick)).astype(int)[k])
-            a, b = (cv2.cvtColor(frames[j], cv2.COLOR_BGR2GRAY) for j in (i, i + 1))
-            fl = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 4, 21, 3, 5, 1.2, 0)
-            mask = _structure(a)
-            for y in range(12, H, 24):
-                for x in range(12, W, 24):
-                    if not mask[y, x]:
-                        continue
-                    u, v = fl[y, x] * 4                           # arrows four frames long
-                    if np.hypot(u, v) < 1:
-                        continue
-                    p0 = (int(x * 0.6), int(y * 0.6))
-                    p1 = (int((x + u) * 0.6), int((y + v) * 0.6))
-                    cv2.arrowedLine(t, p0, p1, (60, 220, 255), 1, cv2.LINE_AA, tipLength=0.3)
-        tiles.append(t)
-    cv2.imwrite(str(path), np.hstack(tiles))
+    tiles = [cv2.resize(frames[i], (384, 216)) for i in arrows]
+    cv2.imwrite(str(out_dir / f"{name}-keys.jpg"), np.hstack(tiles))
+    for tile, lines in zip(tiles, arrows.values()):
+        for p0, p1 in lines:
+            cv2.arrowedLine(tile, p0, p1, (60, 220, 255), 1, cv2.LINE_AA, tipLength=0.3)
+    cv2.imwrite(str(out_dir / f"{name}-flow.jpg"), np.hstack(tiles))
 
 
 def read_shot(video, t0: float, t1: float, out_dir: Path | None = None, name: str = "shot") -> dict:
     frames = _frames(video, t0, t1)
     if len(frames) < 2:
         return {"name": name, "t0": t0, "t1": t1, "frames": len(frames)}
-    keys = [k for k in (_frames(video, t, t + 0.05, 20, 1280, 720)[:1] for t in np.linspace(t0 + 0.1, t1 - 0.1, 6)) if len(k)]
-    keys = np.concatenate(keys) if keys else frames[:1]
+
+    def keyframe(t):
+        return _frames(video, t, t + 0.05, 20, 1280, 720)
+
+    # Keep the original seek times and order. Each decoder also runs its own threads.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        keys = [k[0] for k in pool.map(keyframe, np.linspace(t0 + 0.1, t1 - 0.1, 6)) if len(k)] or frames[:1]
     avg = lambda fn: {k: (round(float(np.mean(v)), 4) if v else None)  # noqa: E731
                       for k, v in _collect([fn(f) for f in keys]).items()}
-    sig = {"name": name, "t0": round(t0, 3), "t1": round(t1, 3), "motion": motion(frames), "linework": avg(linework),
-           "finish": avg(finish), "colour": avg(colour)}
+    arrows = {int(i): [] for i in np.linspace(0, len(frames) - 2, min(5, len(frames) - 1))} if out_dir else None
+    sig = {"name": name, "t0": round(t0, 3), "t1": round(t1, 3), "motion": motion(frames, arrows=arrows),
+           "linework": avg(linework), "finish": avg(finish), "colour": avg(colour)}
     sig["linework"]["line_px"] = int(sig["linework"]["line_px"])
     sig["hints"] = hints(sig)
     if out_dir:
         out_dir.mkdir(parents=True, exist_ok=True)
-        _sheet(frames, out_dir / f"{name}-keys.jpg")
-        _sheet(frames, out_dir / f"{name}-flow.jpg", flows=True)
+        _sheets(frames, arrows, out_dir, name)
         if sig["motion"].get("track"):
             _chart(sig["motion"]["track"], FPS, out_dir / f"{name}-track.png")
     return sig

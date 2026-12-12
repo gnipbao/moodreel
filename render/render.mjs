@@ -75,6 +75,7 @@ function parse(argv) {
   }
   const [w, h] = opts.size.split('x').map(Number);
   if (!['video', 'still', 'texts', 'report'].includes(cmd) || !dir || !(w > 0 && h > 0) || !(opts.fps > 0)
+      || !Number.isSafeInteger(opts.workers) || opts.workers < 1 || !Number.isFinite(opts.step) || opts.step <= 0
       || (opts.samples != null && !(opts.samples >= 1)) || (opts.shutter != null && !(opts.shutter > 0 && opts.shutter <= 1))
       || !['auto', 'framevelo', 'chrome'].includes(opts.engine) || !['draft', 'standard', 'high'].includes(opts.quality)) {
     console.error('usage: render.mjs video|still|texts|report <dir> [t ...] [--fps 30] [--size WxH] [--workers N] [--step s] '
@@ -90,7 +91,7 @@ function parse(argv) {
 
 // Static files from the film folder only, on loopback.
 function serve(root) {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       let rel;
       try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
@@ -101,6 +102,7 @@ function serve(root) {
         res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream' }).end(data);
       });
     });
+    server.once('error', reject);
     server.listen(0, '127.0.0.1', () => resolve(server));
   });
 }
@@ -141,48 +143,77 @@ function encoder(file, fps) {
   { stdio: ['pipe', 'inherit', 'inherit'] });
   const done = new Promise((ok, fail) => {
     ff.on('error', fail);
+    ff.stdin.on('error', fail);
     ff.on('close', code => (code === 0 ? ok() : fail(new Error(`ffmpeg exited with ${code}`))));
   });
-  const write = buf => (ff.stdin.write(buf) ? Promise.resolve() : new Promise(r => ff.stdin.once('drain', r)));
-  return { write, end: () => { ff.stdin.end(); return done; }, kill: () => { done.catch(() => {}); ff.kill('SIGKILL'); } };
+  // A failed encoder can close while Chrome is drawing or while a write is waiting for backpressure.
+  done.catch(() => {});                                    // write/end propagate the error to the worker
+  const write = buf => {
+    if (ff.stdin.destroyed) return done;
+    if (ff.stdin.write(buf)) return;
+    return new Promise(resolve => {
+      const resume = () => {
+        ff.stdin.off('drain', resume);
+        ff.stdin.off('close', resume);
+        resolve(ff.stdin.destroyed ? done : undefined);
+      };
+      ff.stdin.once('drain', resume);
+      ff.stdin.once('close', resume);
+    });
+  };
+  return { write, end: () => { ff.stdin.end(); return done; }, kill: () => ff.kill('SIGKILL') };
 }
 
 async function video(launch, url, o) {
-  const first = await launch();
-  const probe = await openPage(first, url, o.w, o.h);
-  const dur = await probe.page.evaluate(() => window.DUR);
-  await probe.page.close();
+  const started = Date.now();
+  // Loading the film also prepares its fonts, textures and first frame. Keep that page for worker zero.
+  const first = await openPage(await launch(), url, o.w, o.h);
+  const dur = await first.page.evaluate(() => window.DUR);
   if (!(dur > 0)) throw new Error(`window.DUR must be a positive number of seconds (got ${dur})`);
   const from = o.from ?? 0, to = Math.min(dur, o.to ?? dur);              // a slice of the film, for a preview
   const total = Math.round((to - from) * o.fps);
+  if (!Number.isSafeInteger(total) || total < 1) throw new Error('the selected range contains no video frames');
   const out = path.resolve(o.out || path.join(o.dir, 'out', 'video.mp4'));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const tmp = fs.mkdtempSync(path.join(path.dirname(out), '.segments-'));
   const per = Math.ceil(total / o.workers);
-  const started = Date.now();
   const open = new Set();                                  // encoders still taking frames: killed if the render fails
+  let stopped = false;
   try {
-    const parts = await Promise.all([...Array(o.workers)].map(async (_, k) => {
+    const parts = await Promise.all(Array.from({ length: Math.ceil(total / per) }, async (_, k) => {
       const a = k * per, b = Math.min(total, a + per);
-      if (a >= b) return null;
-      const ctx = await openPage(k === 0 ? first : await launch(), url, o.w, o.h);
+      let ctx = first;
+      if (k > 0) {
+        const browser = await launch();
+        if (stopped) return;                               // opening a page as its browser closes can wait 30 s
+        ctx = await openPage(browser, url, o.w, o.h);
+        if (stopped) return;
+      }
       const file = path.join(tmp, `part${k}.mp4`);
       const enc = encoder(file, o.fps);
       open.add(enc);
       for (let f = a; f < b; f++) {
-        await enc.write(await frame(ctx, from + f / o.fps, 'jpeg'));
+        const buf = await frame(ctx, from + f / o.fps, 'jpeg');
+        if (stopped) return;
+        await enc.write(buf);
         if ((f - a) % 60 === 0) console.log(`worker ${k}: ${f - a}/${b - a}`);
       }
-      open.delete(enc);
       await enc.end();
+      open.delete(enc);
       await ctx.page.close();
       return file;
     }));
-    const list = path.join(tmp, 'parts.txt');
-    fs.writeFileSync(list, parts.filter(Boolean).map(p => `file '${p}'`).join('\n'));
-    await new Promise((ok, fail) => spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list,
-      '-c', 'copy', out], { stdio: 'inherit' }).on('close', c => (c === 0 ? ok() : fail(new Error('joining parts failed')))));
+    const dest = fs.lstatSync(out, { throwIfNoEntry: false });
+    if (parts.length === 1 && path.extname(out).toLowerCase() === '.mp4' && (!dest || (dest.isFile() && dest.nlink === 1))) {
+      fs.renameSync(parts[0], out);                        // already a complete MP4, staged beside the destination
+    } else {
+      const list = path.join(tmp, 'parts.txt');
+      fs.writeFileSync(list, parts.map(p => `file '${path.basename(p)}'`).join('\n'));
+      await new Promise((ok, fail) => spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-i', list,
+        '-c', 'copy', out], { stdio: 'inherit' }).on('close', c => (c === 0 ? ok() : fail(new Error('joining parts failed')))));
+    }
   } finally {
+    stopped = true;
     for (const enc of open) enc.kill();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -253,10 +284,20 @@ async function texts(launch, url, o) {
   const ctx = await openPage(await launch(), url, o.w, o.h);
   const dur = await ctx.page.evaluate(() => window.DUR);
   const samples = [];
-  for (let t = 0; t <= dur + 1e-9; t += o.step) {
-    const list = await ctx.page.evaluate(t => (typeof window.TEXTS === 'function' ? window.TEXTS(t) : null), t);
-    if (list === null) throw new Error('the page has no window.TEXTS(t)');
-    samples.push({ t: Math.round(t * 1000) / 1000, texts: list });
+  // Cross the browser boundary once per batch. Snapshot each result in case the page reuses its array.
+  for (let t = 0; t <= dur + 1e-9;) {
+    const times = [];
+    for (; times.length < 128 && t <= dur + 1e-9; t += o.step) times.push(t);
+    const batch = await ctx.page.evaluate(async times => {
+      const rows = [];
+      for (const t of times) {
+        const list = typeof window.TEXTS === 'function' ? await window.TEXTS(t) : null;
+        if (list === null) throw new Error('the page has no window.TEXTS(t)');
+        rows.push({ t: Math.round(t * 1000) / 1000, texts: structuredClone(list) });
+      }
+      return rows;
+    }, times);
+    samples.push(...batch);
   }
   const json = JSON.stringify({ dur, step: o.step, width: o.w, height: o.h, samples });
   if (o.out) fs.writeFileSync(o.out, json);
@@ -278,25 +319,29 @@ const o = parse(process.argv.slice(2));
 VARIANT = o.variant ?? null;
 BLUR = o.samples > 1 ? { samples: Math.round(o.samples), shutter: o.shutter ?? 0.2, fps: o.fps } : null;
 if (!fs.existsSync(path.join(o.dir, 'index.html'))) { console.error(`no index.html in ${o.dir}`); process.exit(2); }
-const server = await serve(o.dir);
+let server;
 const executablePath = process.env.MOODREEL_CHROME || await (await import('puppeteer')).default.executablePath();
 const browsers = [];
-async function launch() {
-  const b = await puppeteer.launch({ executablePath, headless: true, args: ['--hide-scrollbars', '--force-color-profile=srgb',
+function launch() {
+  // Track pending launches too. Worker zero can now fail before another browser finishes starting.
+  const b = puppeteer.launch({ executablePath, headless: true, args: ['--hide-scrollbars', '--force-color-profile=srgb',
     '--disable-gpu-vsync', '--disable-frame-rate-limit', '--disable-accelerated-2d-canvas'] });
   browsers.push(b);
   return b;
 }
 try {
-  const url = `http://127.0.0.1:${server.address().port}/index.html`;
   const fv = o.cmd === 'video' ? await engineFor(o) : null;
   if (fv) await videoFramevelo(fv, o);
-  else await ({ video, still: stills, texts, report })[o.cmd](launch, url, o);
+  else {
+    server = await serve(o.dir);
+    const url = `http://127.0.0.1:${server.address().port}/index.html`;
+    await ({ video, still: stills, texts, report })[o.cmd](launch, url, o);
+  }
 } catch (e) {
   console.error(e.message);
   process.exitCode = 1;
 } finally {
-  await Promise.all(browsers.map(b => b.close().catch(() => {})));
-  server.closeAllConnections();
-  server.close();
+  await Promise.all(browsers.map(b => b.then(browser => browser.close()).catch(() => {})));
+  server?.closeAllConnections();
+  server?.close();
 }

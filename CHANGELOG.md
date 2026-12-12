@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased · Video analysis and rendering
+
+- `compare --motion` now derives the detailed report from the same frame pairs used for scoring. Its JSON file
+  keeps the original format. `dossier` draws arrows from the measured flow and reads two keyframes at a time.
+- Decoding now builds one writable RGB buffer in chunks. Motion analysis reuses shot thumbnails until stabilisation
+  changes the frames. The palette pass checks for scanlines without repeating the full texture analysis.
+- The optional CSD encoder now stays in float32 under NumPy 2. The last decimal of a stored style vector may change.
+- Chrome reuses the prepared page for the first worker, skips remuxing a single MP4 segment and batches text samples
+  for reading-time checks. Its reported video time now includes browser launch and page preparation.
+  [Benchmarks and output checks](docs/research/render-speed.md#2026-12-12-视频分析与短片渲染复测)
+
 ## Unreleased · Style Pack: Telemetry Specimen
 
 - Added the distilled **`telemetry-specimen`** (*Telemetry Specimen · 视觉遥测标本*) style pack under `packs/evidence-films/telemetry-specimen/`:

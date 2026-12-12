@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -43,14 +44,18 @@ def grid(tiles: list[np.ndarray], cols: int) -> np.ndarray:
 
 
 def video_frames(path: str, times: list[float]) -> list[np.ndarray]:
-    out = []
-    for t in times:
+    def read(t):
+        # The PNG only crosses a local pipe. Keep its size metadata and skip compression.
         r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1", "-f", "image2pipe",
-                            "-vcodec", "png", "-"], capture_output=True)
+                            "-vcodec", "png", "-compression_level", "0", "-"], capture_output=True)
         if r.stdout:
             img = cv2.imdecode(np.frombuffer(r.stdout, np.uint8), cv2.IMREAD_COLOR)
-            out.append(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-    return out
+            return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+    if len(times) <= 1:
+        return [img for t in times if (img := read(t)) is not None]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return [img for img in pool.map(read, times) if img is not None]
 
 
 def write(path: Path, rgb: np.ndarray, quality: int = 88) -> Path:

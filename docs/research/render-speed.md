@@ -57,3 +57,37 @@ H.264 编码器（VideoToolbox），再无损封装成 MP4，帧不经过 Node�
 码率提到 80 Mbps 也只到 39.2 dB，肉眼看不出。颗粒重的片子交付时可以加 `--bitrate`。
 
 基准（运动测试片、往返测试）仍用 Chrome 引擎：GPU 上的 2D 画布不保证两次渲染逐位一致，而基准的报告要求每次都一样。
+
+## 2026-12-12 视频分析与短片渲染复测
+
+在同一台 macOS 机器上交替运行基线 `b2193a5` 和本次修改，各取三次的中位数。环境为 Python 3.12.11、NumPy 2.5.4、OpenCV 5.0.0、FFmpeg 7.0.2、Node.js 22.23.2 和 Chrome for Testing 154。测试使用仓库自带的两段素材。
+
+| 测试 | 基线 | 优化后 | 核对结果 |
+| --- | ---: | ---: | --- |
+| 蝶翼片段，`compare --motion` 输出三个窗口的报告 | 9.11 s | 3.28 s | 控制台输出与 JSON 逐字节相同 |
+| 蝶翼参考片，`video.load` 解码 360 帧，Python 进程峰值常驻内存 | 862 MiB | 272 MiB | 640 × 360 的完整 RGB 数组 SHA-256 相同 |
+| First Light 片段，启用 CSD 的 `measure` | 15.50 s | 11.46 s | `MEASURE.md` 与所有证据图片逐字节相同 |
+| First Light 片段，Chrome 单个 worker 渲染 48 帧 | 3.62 s | 3.31 s | FFmpeg `framemd5` 的像素校验值与时间戳全部相同 |
+
+表中列出最终复测数据。开发期间另一轮三次对照中，同一段蝶翼的运动报告从 5.90 s 降到 1.90 s，Chrome 预览从 2.64 s 降到 2.24 s。短片耗时会波动，两轮渲染分别节省约 8% 和 15%。
+
+### 复测方法
+
+1. 用[蝶翼案例里的 FFmpeg 裁切命令](../assets/remakes/README.md#reproduce-the-measurements)生成两段 6 秒 FFV1 视频。下面的命令让三个窗口都输出运动细节。比较计时从启动 Python 到报告写完，包含子进程和 JSON 输出。单独测解码内存时，在新 Python 进程中读取参考片，取 `resource.getrusage(resource.RUSAGE_SELF).ru_maxrss`，macOS 下除以 1024² 得到 MiB。FFmpeg 子进程的内存另计。
+
+   ```sh
+   uv run moodreel compare out/showcase-check/butterfly-ref.mkv out/showcase-check/butterfly-remake.mkv \
+     --every 2 --motion 0.0,2.0,4.0 --json out/showcase-check/motion.json
+   ```
+
+2. 对 First Light 的第 1～3 秒计时，包含 Node 启动、Chrome 页面准备、截图、编码和退出。旧版日志从页面准备完成后才开始计时，因此两版统一用外部计时。单分片 MP4 省去了第二次启动 FFmpeg 的开销。长片和多 worker 渲染的收益会随启动开销占比变化。
+
+   ```sh
+   node render/render.mjs video examples/first-light --size 1280x720 --fps 24 --engine chrome \
+     --from 1 --to 3 --out out/preview.mp4
+   ffmpeg -v error -i out/preview.mp4 -f framemd5 -
+   ```
+
+3. 用同一份 `preview.mp4` 执行 `uv run moodreel intake out/study out/preview.mp4`。每次用新 Python 进程计时 `moodreel.measure.run.measure(Path("out/study"))`，包括读取本地 CSD 权重，排除导入素材与安装模型的时间。两版的风格相似度摘要及判定门槛相同。CSD 注意力计算恢复为 float32 后，`style.json` 中保留五位小数的向量分量最大差异为 0.00001。
+
+解码按块读取后仍保留整段视频的分析帧供跟踪和稳像使用，内存需求随总帧数增长。比较时只对指定窗口复用光流，普通 `compare` 没有重复计算运动报告的开销。上述 Chrome 数据只覆盖这段预览，FrameVelo 的编码路径未变。

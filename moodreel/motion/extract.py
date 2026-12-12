@@ -51,7 +51,7 @@ def measure(path, out: Path, width=640) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     (out / "evidence").mkdir(exist_ok=True)
     clip = video.load(path, width)
-    shots_, transitions, e, _th = shots.shots(clip)
+    shots_, transitions, e, th = shots.shots(clip)
     for tr in transitions:
         if tr["type"] == "dissolve":
             tr["fit"] = fit.fit_move(np.arange(tr["a"], tr["b"] + 1) / clip.fps, np.array(tr.pop("alpha")), clip.fps)
@@ -79,8 +79,10 @@ def measure(path, out: Path, width=640) -> dict:
         moved = True
     ranges = [(s["start"], s["end"]) for s in shots_]
     if moved:                                   # measure elements in the world, not on the moving screen
-        e = shots.energy(shots.thumbs(clip), ranges, lag=2)
-    e1 = shots.energy(shots.thumbs(clip), ranges, lag=1)   # frame to frame: what held drawings show
+        th = shots.thumbs(clip)
+        e = shots.energy(th, ranges, lag=2)
+    e1 = shots.energy(th, ranges, lag=1)   # frame to frame: what held drawings show
+    del th
     events, runs_by_shot, n_el = [], {}, 0
     loops, fields = [], []
     for sh in shots_:

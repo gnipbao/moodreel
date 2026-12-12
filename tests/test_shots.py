@@ -54,6 +54,33 @@ def _video(path, filters, dur=2, src="testsrc2"):
                     "-vf", filters, "-pix_fmt", "yuv420p", str(path)], check=True)
 
 
+def test_dossier_reuses_flow_for_arrows_and_keeps_sparse_lines_out_of_the_fit(tmp_path, monkeypatch):
+    frames = np.zeros((8, shot.H, shot.W, 3), np.uint8)
+    frames[0, :, 12] = 255                 # enough line for both the camera fit and the arrows
+    frames[1:3, 12, 12] = 255              # sparse: only frame 1 is on the sheet
+    monkeypatch.setattr(shot, "_frames", lambda video, t0, t1, *args: frames[:0] if args else frames)
+    calls = []
+
+    def flow(a, b, *args):
+        calls.append(np.count_nonzero(a))
+        return np.full((*a.shape, 2), (5, 0), np.float32)
+
+    monkeypatch.setattr(cv2, "calcOpticalFlowFarneback", flow)
+    plain = shot.read_shot("clip", 0, 1)
+    assert calls == [shot.H]
+    calls.clear()
+    assert shot.read_shot("clip", 0, 1, tmp_path) == plain
+    assert calls == [shot.H, 1]            # no second pass for the dense line, no flow on blank frames
+
+    tiles = [cv2.resize(frames[i], (384, 216)) for i in (0, 1, 3, 4, 6)]
+    assert (tmp_path / "shot-keys.jpg").read_bytes() == cv2.imencode(".jpg", np.hstack(tiles))[1].tobytes()
+    for tile, ys in ((tiles[0], range(12, shot.H, 24)), (tiles[1], [12])):
+        for y in ys:
+            py = int(y * 0.6)
+            cv2.arrowedLine(tile, (7, py), (19, py), (60, 220, 255), 1, cv2.LINE_AA, tipLength=0.3)
+    assert (tmp_path / "shot-flow.jpg").read_bytes() == cv2.imencode(".jpg", np.hstack(tiles))[1].tobytes()
+
+
 @needs_ffmpeg
 def test_the_dossier_reads_a_push_a_roll_and_a_pan(tmp_path):
     _video(tmp_path / "push.mp4", "scale=1280:720,zoompan=z='1+0.006*on':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=640x360:fps=30")
